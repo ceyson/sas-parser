@@ -73,6 +73,7 @@ class ProceduresExtractor(BaseExtractor):
                 )
             )
 
+            records.extend(self._proc_inputs(block, document, context, info))
             records.extend(self._proc_outputs(block, document, context, info))
             if proc in MODELING_PROCS:
                 records.append(self._modeling(block, document, context, info))
@@ -130,6 +131,40 @@ class ProceduresExtractor(BaseExtractor):
         s = re.sub(rf"^\s*{kw}\s+", "", text, flags=re.IGNORECASE).rstrip(";")
         s = re.split(r"/", s)[0]
         return squash_ws(s)
+
+    def _proc_inputs(self, block, doc, ctx, info) -> list[Record]:
+        """Emit input_tables for proc data=/base=/score= inputs so lineage can
+        trace through procedures such as sort, rank, score, means, append."""
+        out: list[Record] = []
+        method = "proc_append_base" if block.proc_name == "append" else "proc_data_option"
+        for obj in info["inputs"]:
+            resolved, status = resolve_macro_vars(obj, ctx.macro_vars)
+            norm = normalize_object_name(resolved)
+            lib, member = split_libref_member(norm)
+            out.append(
+                Record(
+                    "input_tables",
+                    {
+                        "source_file": doc.relative_path,
+                        "line_number": block.line_start,
+                        "context_type": "proc",
+                        "context_id": block.context_id,
+                        "input_object_raw": obj,
+                        "input_object_normalized": norm,
+                        "libref": lib or "",
+                        "member_name": member or "",
+                        "input_method": method,
+                        "dataset_options_raw": "",
+                        "keep_fields_from_options": "",
+                        "drop_fields_from_options": "",
+                        "rename_fields_from_options": "",
+                        "where_from_options": "",
+                        "resolution_status": status,
+                        "evidence_raw": squash_ws(block.header),
+                    },
+                )
+            )
+        return out
 
     def _proc_outputs(self, block, doc, ctx, info) -> list[Record]:
         out: list[Record] = []

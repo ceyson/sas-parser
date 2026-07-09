@@ -90,31 +90,42 @@ def build_movements_and_edges(records: list[Record], ctx: ParseContext) -> list[
         outs = outputs.get(key, [])
         src_file, ctx_id = key
         ctx_type = (ins or outs)[0].get("context_type", "")
-        # reads
+        # One directed edge per (input -> output). Relationship reflects the
+        # output: exports_to for external targets, appends_to for proc append,
+        # otherwise reads_from (input feeds the transform that builds output).
         for i in ins:
+            in_norm = i["input_object_normalized"]
             method = i.get("input_method", "")
-            mv_type = "external_import" if _is_external(i["input_object_normalized"], ctx) else "read"
-            rel = "imports_from" if mv_type == "external_import" else "reads_from"
-            if method in ("proc_append_base", "proc_append_data"):
-                rel = "appends_to"
+            in_external = _is_external(in_norm, ctx)
             for o in outs or [None]:
                 to_obj = o["output_object_normalized"] if o else ""
-                out.append(_movement(src_file, ctx_type, ctx_id, i["input_object_normalized"],
+                out_external = bool(o) and (
+                    _is_external(to_obj, ctx)
+                    or o["output_method"] in ("proc_export", "ods_output", "ods")
+                )
+                if out_external:
+                    mv_type, rel = "export", "exports_to"
+                elif method in ("proc_append_base", "proc_append_data"):
+                    mv_type, rel = "read", "appends_to"
+                elif in_external:
+                    mv_type, rel = "external_import", "imports_from"
+                else:
+                    mv_type, rel = "read", "reads_from"
+                out.append(_movement(src_file, ctx_type, ctx_id, in_norm,
                                      to_obj, mv_type, i["line_number"], i["evidence_raw"]))
                 if to_obj:
-                    out.append(_edge(src_file, ctx_type, ctx_id, i["input_object_normalized"],
+                    out.append(_edge(src_file, ctx_type, ctx_id, in_norm,
                                      to_obj, rel, i["line_number"], i["evidence_raw"]))
-                    graph.add_edge(i["input_object_normalized"], to_obj, key=rel)
-        # creates / writes with no explicit input
-        for o in outs:
-            mv = "export" if _is_external(o["output_object_normalized"], ctx) or o["output_method"] in ("proc_export", "ods_output") else "intermediate_write"
-            rel = "exports_to" if mv == "export" else "writes_to"
-            if not ins:
-                out.append(_movement(src_file, ctx_type, ctx_id, "", o["output_object_normalized"],
-                                     "transform", o["line_number"], o["evidence_raw"]))
-            out.append(_edge(src_file, ctx_type, ctx_id, ";".join(i["input_object_normalized"] for i in ins) or "(source)",
-                             o["output_object_normalized"], rel if mv == "export" else "creates",
-                             o["line_number"], o["evidence_raw"]))
+                    graph.add_edge(in_norm, to_obj, key=rel)
+        # Outputs with no traceable input are "created" from an untracked source.
+        if not ins:
+            for o in outs:
+                out.append(_movement(src_file, ctx_type, ctx_id, "",
+                                     o["output_object_normalized"], "transform",
+                                     o["line_number"], o["evidence_raw"]))
+                out.append(_edge(src_file, ctx_type, ctx_id, "(source)",
+                                 o["output_object_normalized"], "creates",
+                                 o["line_number"], o["evidence_raw"]))
 
     # imports_exports movements
     for d in _records_by_output(records, "imports_exports"):

@@ -196,6 +196,38 @@ def test_lineage_edges_produced(tables):
     assert "from_object" in df.columns
 
 
+def test_proc_inputs_feed_lineage(tables):
+    # proc steps (e.g. proc sort out=) must contribute input_tables so lineage
+    # can be traced through them
+    inp = tables["input_tables"]
+    assert (inp["context_type"] == "proc").any()
+
+    le = tables["lineage_edges"]
+
+    def upstream(obj, seen=None):
+        seen = seen or set()
+        for parent in le.loc[le["to_object"] == obj, "from_object"]:
+            if isinstance(parent, str) and parent not in seen and parent != "(source)":
+                seen.add(parent)
+                upstream(parent, seen)
+        return seen
+
+    ancestors = upstream("work.study_dedup")
+    # the model-training dataset must trace all the way back to the raw source
+    assert "src.claims" in ancestors
+
+
+def test_lineage_relationship_types_are_clean(tables):
+    le = tables["lineage_edges"]
+    allowed = {
+        "reads_from", "writes_to", "creates", "exports_to", "imports_from",
+        "joins_to", "appends_to", "scores_to",
+    }
+    assert set(le["relationship_type"]) <= allowed
+    # no concatenated multi-object nodes
+    assert not le["from_object"].fillna("").str.contains(";").any()
+
+
 def test_data_objects_and_movements(tables):
     objs = tables["data_objects"]
     assert "src.claims" in set(objs["object_name_normalized"])
