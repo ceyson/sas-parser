@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sas_code_inventory"
+version = "0.1.0"
+description = "Conservative static inventory extractor for multi-file SAS codebases (never executes SAS)."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "SAS Code Inventory" }]
+dependencies = [
+    "pandas>=2.0",
+    "networkx>=3.0",
+]
+
+[project.optional-dependencies]
+parquet = ["pyarrow>=12.0"]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+sas-code-inventory = "inventory.cli:main"
+
+[tool.setuptools]
+packages = ["inventory", "inventory.extractors"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
